@@ -335,6 +335,33 @@ SwiftShip includes several production-style safeguards:
 
 ## Local Development
 
+### Local Kafka
+
+With Docker Desktop running in Linux container mode, run this once from the repository root.
+
+```powershell
+docker compose up -d
+docker compose ps -a
+```
+
+Wait for `kafka` to be healthy and `kafka-topics` to exit with code 0. The one-time setup
+creates `order-events`, `fulfillment-events` and `tracking-events`. Running it again is safe.
+The single KRaft broker needs no ZooKeeper or separate Kafka installation.
+
+Order, Inventory, Warehouse, Routing, Tracking and Notification already default to
+`localhost:9092` on the host. For local runs, omit hosted Kafka overrides and cloud
+authentication settings. If needed, set `KAFKA_BOOTSTRAP_SERVERS=localhost:9092`
+in the local run configuration. Services on the same Compose network can use
+`kafka:29092`. The host port only accepts local connections.
+
+The broker restarts with Docker unless explicitly stopped. To start it automatically
+after signing in, enable Docker Desktop startup at sign-in. The named volume keeps
+messages and consumer offsets across container recreation, subject to Kafka retention.
+Use `docker compose stop kafka` to pause it and `docker compose up -d` to resume.
+Avoid `docker compose down -v` unless you intend to erase the local Kafka data.
+
+### Service startup
+
 Suggested startup order:
 
 1. PostgreSQL/PostGIS
