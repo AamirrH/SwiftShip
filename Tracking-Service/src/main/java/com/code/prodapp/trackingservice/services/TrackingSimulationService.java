@@ -87,8 +87,12 @@ public class TrackingSimulationService {
                     ? 1.0
                     : Math.min(1.0, distanceCovered/trackingSession.getTotalDistanceKm());
 
-            trackingSession.setCurrentLatitude(calculateCurrentLatitude(trackingSession, progress));
-            trackingSession.setCurrentLongitude(calculateCurrentLongitude(trackingSession, progress));
+            RoadPath.Point position = RoadPath.position(trackingSession.getRouteGeometry(), progress)
+                    .orElseGet(() -> new RoadPath.Point(trackingSession.getWarehouseLatitude(),
+                            trackingSession.getWarehouseLongitude()).towards(new RoadPath.Point(
+                            trackingSession.getCustomerLatitude(), trackingSession.getCustomerLongitude()), progress));
+            trackingSession.setCurrentLatitude(position.latitude());
+            trackingSession.setCurrentLongitude(position.longitude());
             if (remainingDistanceKm == 0.0) {
                 markDeliveryComplete(trackingSession);
             }
@@ -108,16 +112,6 @@ public class TrackingSimulationService {
 
 
 
-    }
-
-    private Double calculateCurrentLatitude(TrackingSession trackingSession, double progress) {
-        return trackingSession.getWarehouseLatitude()
-                + (trackingSession.getCustomerLatitude() - trackingSession.getWarehouseLatitude()) * progress;
-    }
-
-    private Double calculateCurrentLongitude(TrackingSession trackingSession, double progress) {
-        return trackingSession.getWarehouseLongitude()
-                + (trackingSession.getCustomerLongitude() - trackingSession.getWarehouseLongitude()) * progress;
     }
 
     private void markDeliveryComplete(TrackingSession trackingSession) {
