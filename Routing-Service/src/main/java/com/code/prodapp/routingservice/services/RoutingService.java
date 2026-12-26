@@ -152,6 +152,7 @@ public class RoutingService {
         routeCalculatedEvent.setCustomerEmail(warehouseAssignedEvent.getCustomerEmail());
         routeCalculatedEvent.setWarehouseId(warehouseAssignedEvent.getWarehouseId());
         routeCalculatedEvent.setSelectedRouteId(modelRouteResponse.getSelectedRouteId());
+        routeCalculatedEvent.setRouteGeometry(selectedRoute.getRouteGeometry());
         routeCalculatedEvent.setTotalDistance(modelRouteResponse.getTotalDistance());
         routeCalculatedEvent.setTimeToReach(modelRouteResponse.getTimeToReach());
         routeCalculatedEvent.setReasoning(modelRouteResponse.getReasoning());

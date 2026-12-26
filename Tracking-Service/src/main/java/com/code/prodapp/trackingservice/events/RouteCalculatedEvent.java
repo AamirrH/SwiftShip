@@ -21,6 +21,7 @@ public class RouteCalculatedEvent {
     private UUID warehouseId;
 
     private Long selectedRouteId;
+    private String routeGeometry;
     private Double totalDistance;
     private Double timeToReach;
     private String reasoning;

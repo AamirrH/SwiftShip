@@ -61,6 +61,7 @@ public class TrackingSessionService {
         trackingSession.setCustomerId(routeCalculatedEvent.getCustomerId());
         trackingSession.setCustomerEmail(routeCalculatedEvent.getCustomerEmail());
         trackingSession.setWarehouseId(routeCalculatedEvent.getWarehouseId());
+        trackingSession.setRouteGeometry(routeCalculatedEvent.getRouteGeometry());
         trackingSession.setSelectedRouteId(routeCalculatedEvent.getSelectedRouteId());
         trackingSession.setDriver(assignedDriver);
         trackingSession.setWarehouseLatitude(routeCalculatedEvent.getWarehouseLatitude());

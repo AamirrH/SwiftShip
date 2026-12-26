@@ -21,6 +21,7 @@ public class TrackingSessionResponseDTO {
     private String customerEmail;
     private UUID warehouseId;
     private Long selectedRouteId;
+    private String routeGeometry;
 
     private Long driverId;
     private String driverName;
