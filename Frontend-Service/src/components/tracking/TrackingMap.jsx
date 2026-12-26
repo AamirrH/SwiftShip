@@ -97,7 +97,7 @@ function DeliveryMap({ warehouse, home, driver, road, progress, delivered }) {
 
   return (
     <div className="tracking-map">
-      <MapContainer ref={map} bounds={bounds} boundsOptions={options} scrollWheelZoom={false}
+      <MapContainer ref={map} bounds={bounds} boundsOptions={options} scrollWheelZoom={false} zoomAnimation={false}
         className="delivery-map" aria-label="Delivery route">
         <TileLayer url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
