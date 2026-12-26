@@ -56,4 +56,7 @@ public class SelectedRoute {
     @Column(name = "model_reasoning", length = 1000)
     private String reasoning;
 
+    @Column(name = "route_geometry", columnDefinition = "text")
+    private String routeGeometry;
+
 }

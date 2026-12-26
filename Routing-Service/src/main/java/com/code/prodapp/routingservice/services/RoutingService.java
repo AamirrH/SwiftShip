@@ -121,7 +121,8 @@ public class RoutingService {
         AlternativeRoutes alternativeRoutes = new AlternativeRoutes(NUMBER_OF_FINAL_ROUTES, WEIGHT_FACTOR);
         routeRequestDTO.setAlternativeRoutes(alternativeRoutes);
 
-        ModelRouteResponse modelRouteResponse = getShortestRoute(routeRequestDTO);
+        Selection selection = selectRoute(routeRequestDTO);
+        ModelRouteResponse modelRouteResponse = selection.response();
 
         SelectedRoute selectedRoute = new SelectedRoute();
         selectedRoute.setSelectedRouteId(modelRouteResponse.getSelectedRouteId());
@@ -135,6 +136,7 @@ public class RoutingService {
         selectedRoute.setWarehouseLat(warehouseLatitude);
         selectedRoute.setTotalDistance(modelRouteResponse.getTotalDistance());
         selectedRoute.setTimeToReach(modelRouteResponse.getTimeToReach());
+        selectedRoute.setRouteGeometry(selection.geometry());
         selectedRoute.setReasoning(modelRouteResponse.getReasoning());
         routeRepository.save(selectedRoute);
         log.info("Saved selected route for orderNumber={} selectedRouteId={} totalDistance={} timeToReach={}",
@@ -150,6 +152,7 @@ public class RoutingService {
         routeCalculatedEvent.setCustomerEmail(warehouseAssignedEvent.getCustomerEmail());
         routeCalculatedEvent.setWarehouseId(warehouseAssignedEvent.getWarehouseId());
         routeCalculatedEvent.setSelectedRouteId(modelRouteResponse.getSelectedRouteId());
+        routeCalculatedEvent.setRouteGeometry(selectedRoute.getRouteGeometry());
         routeCalculatedEvent.setTotalDistance(modelRouteResponse.getTotalDistance());
         routeCalculatedEvent.setTimeToReach(modelRouteResponse.getTimeToReach());
         routeCalculatedEvent.setReasoning(modelRouteResponse.getReasoning());
@@ -172,6 +175,12 @@ public class RoutingService {
     }
 
     public ModelRouteResponse getShortestRoute(RouteRequestDTO routeRequestDTO) {
+        return selectRoute(routeRequestDTO).response();
+    }
+
+    private record Selection(ModelRouteResponse response, String geometry) {}
+
+    private Selection selectRoute(RouteRequestDTO routeRequestDTO) {
         List<RouteServiceDTO> routeServiceDTOS;
         try {
             routeServiceDTOS = getAllRoutes(routeRequestDTO);
@@ -214,7 +223,7 @@ public class RoutingService {
         }
 
         // Render the system prompt with the parameters
-        String renderedText = promptTemplate.render(Map.of("routeServiceDTOS", routeServiceDTOS));
+        String renderedText = promptTemplate.render(Map.of("routeServiceDTOS", routeServiceDTOS.toString()));
 
         ModelRouteResponse routeResponse = null;
         try {
@@ -232,8 +241,13 @@ public class RoutingService {
             return selectLocalRoute(routeServiceDTOS);
         }
 
-        return new ModelRouteResponse(routeResponse.getSelectedRouteId(), routeResponse.getTotalDistance(),
-                routeResponse.getTimeToReach(), routeResponse.getReasoning());
+        // Only trust the chosen ID. Metrics and geometry must come from the same ORS candidate.
+        for (RouteServiceDTO candidate : routeServiceDTOS) {
+            if (candidate.getRouteId().equals(routeResponse.getSelectedRouteId())) {
+                return selectionOf(candidate, routeResponse.getReasoning());
+            }
+        }
+        return selectLocalRoute(routeServiceDTOS);
 
     }
 
@@ -243,6 +257,7 @@ public class RoutingService {
         if (route == null || route.getSummary() == null) {
             return routeServiceDTO;
         }
+        routeServiceDTO.setGeometry(route.getGeometry());
         routeServiceDTO.setTotalDistance(route.getSummary().getDistance() == null
                 ? null
                 : route.getSummary().getDistance() / 1000.0);
@@ -291,7 +306,7 @@ public class RoutingService {
         return Double.isFinite(longitude) && longitude >= -180.0 && longitude <= 180.0;
     }
 
-    private ModelRouteResponse selectLocalRoute(List<RouteServiceDTO> routeServiceDTOS) {
+    private Selection selectLocalRoute(List<RouteServiceDTO> routeServiceDTOS) {
         RouteServiceDTO selectedRoute = routeServiceDTOS
                 .stream()
                 .min((left, right) -> {
@@ -303,12 +318,12 @@ public class RoutingService {
                 })
                 .orElseThrow(() -> new RouteNotFoundException("Route not found"));
 
-        return new ModelRouteResponse(
-                selectedRoute.getRouteId(),
-                selectedRoute.getTotalDistance(),
-                selectedRoute.getTimeToReach(),
-                "Selected locally because external route optimization was unavailable."
-        );
+        return selectionOf(selectedRoute, "Selected locally because external route optimization was unavailable.");
+    }
+
+    private Selection selectionOf(RouteServiceDTO route, String reasoning) {
+        return new Selection(new ModelRouteResponse(route.getRouteId(), route.getTotalDistance(),
+                route.getTimeToReach(), reasoning), route.getGeometry());
     }
 
     private RouteServiceDTO buildFallbackRoute(RouteRequestDTO routeRequestDTO) {

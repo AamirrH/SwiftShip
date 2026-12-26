@@ -1,11 +1,14 @@
 import { Clock3, Navigation, Route, Truck } from "lucide-react";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { OrderTimeline } from "../components/orders/OrderTimeline.jsx";
-import { TrackingMap } from "../components/tracking/TrackingMap.jsx";
+
 import { Card } from "../components/ui/Card.jsx";
 import { StatusBadge } from "../components/ui/StatusBadge.jsx";
 import { api } from "../lib/api.js";
 import { useApiResource } from "../hooks/useApiResource.js";
+const TrackingMap = lazy(() => import("../components/tracking/TrackingMap.jsx")
+  .then(module => ({ default: module.TrackingMap })));
+
 const emptyTracking = {
   driverName: "Not assigned yet",
   status: "PENDING",
@@ -17,6 +20,10 @@ const emptyTracking = {
 };
 
 export function TrackingPage({ orderNumber }) {
+  return <OrderTracking key={orderNumber} orderNumber={orderNumber} />;
+}
+
+function OrderTracking({ orderNumber }) {
   const trackingOrderNumber = orderNumber;
   const hasSelectedOrder = Boolean(orderNumber);
   const { data, status, error } = useApiResource(
@@ -27,48 +34,64 @@ export function TrackingPage({ orderNumber }) {
   const [liveTracking, setLiveTracking] = useState(null);
   const [socketStatus, setSocketStatus] = useState("connecting");
 
-  useEffect(() => {
-    setLiveTracking(null);
-  }, [trackingOrderNumber]);
+  const latest = liveTracking && (!data.updatedAt || Date.parse(liveTracking.updatedAt) >= Date.parse(data.updatedAt))
+    ? liveTracking : data;
+  const delivered = latest.trackingStatus === "DELIVERED";
 
   useEffect(() => {
-    if (status === "ready") {
-      setLiveTracking(data);
+    if (!trackingOrderNumber || delivered) return;
+
+    let socket;
+    let timer;
+    let active = true;
+    let delay = 1000;
+
+    function retry() {
+      if (!active) return;
+      setSocketStatus("reconnecting");
+      timer = setTimeout(connect, delay);
+      delay = Math.min(30000, delay * 2);
     }
-  }, [data, status]);
 
-  useEffect(() => {
-    if (!hasSelectedOrder || !trackingOrderNumber) {
-      setSocketStatus("offline");
-      return undefined;
-    }
-
-    setSocketStatus("connecting");
-    const socket = api.connectTracking(trackingOrderNumber);
-
-    socket.onopen = () => setSocketStatus("live");
-    socket.onmessage = (event) => {
+    function connect() {
       try {
-        setLiveTracking(JSON.parse(event.data));
-        setSocketStatus("live");
+        socket = api.connectTracking(trackingOrderNumber);
       } catch {
-        setSocketStatus("reconnecting");
+        retry();
+        return;
       }
-    };
-    socket.onerror = () => setSocketStatus("reconnecting");
-    socket.onclose = () => setSocketStatus("offline");
+      socket.onopen = () => {
+        if (active) setSocketStatus("live");
+      };
+      socket.onmessage = (event) => {
+        if (!active) return;
+        try {
+          const next = JSON.parse(event.data);
+          if (String(next?.orderNumber) !== String(trackingOrderNumber)) return;
+          setLiveTracking(previous => previous && Date.parse(previous.updatedAt) > Date.parse(next.updatedAt)
+            ? previous : next);
+          delay = 1000;
+        } catch {
+          socket.close();
+        }
+      };
+      socket.onclose = retry;
+    }
 
+    connect();
     return () => {
-      socket.close();
+      active = false;
+      clearTimeout(timer);
+      socket?.close();
     };
-  }, [hasSelectedOrder, trackingOrderNumber]);
+  }, [trackingOrderNumber, delivered]);
 
   const tracking = {
     ...emptyTracking,
     ...data,
-    ...liveTracking,
+    ...latest,
     orderNumber: trackingOrderNumber,
-    currentLocation: liveTracking?.currentLocation ?? data.currentLocation ?? buildLocationLabel(liveTracking ?? data),
+    currentLocation: latest.currentLocation ?? buildLocationLabel(latest),
   };
   const timelineSteps = buildTimelineSteps(tracking);
 
@@ -79,32 +102,34 @@ export function TrackingPage({ orderNumber }) {
           <span className="label-caps">Live order tracking</span>
           <h1 className="page-title">{hasSelectedOrder ? `Order #${tracking.orderNumber}` : "Select an order"}</h1>
           <p className="muted">
-            {status === "fallback" ? fallbackMessage(error) : tracking.customerAddress}
+            {status === "fallback" && !liveTracking ? fallbackMessage(error) : tracking.customerAddress}
           </p>
-          <p className="muted" style={{ marginTop: 8 }}>{socketMessage(socketStatus)}</p>
+          {hasSelectedOrder && !delivered && <p className="muted" style={{ marginTop: 8 }}>{socketMessage(socketStatus)}</p>}
         </div>
-        <StatusBadge>{String(tracking.status ?? tracking.trackingStatus).replaceAll("_", " ")}</StatusBadge>
+        <StatusBadge>{String(tracking.trackingStatus ?? tracking.status).replaceAll("_", " ")}</StatusBadge>
       </div>
 
       <Card>
         <OrderTimeline steps={timelineSteps} />
         <div className="grid three">
-          <Info icon={Clock3} label="Current ETA" value={`${Math.round(tracking.currentEtaMinutes ?? 0)} min`} />
+          <Info icon={Clock3} label="Current ETA" value={delivered ? "Delivered" : tracking.trackingStatus === "PENDING" ? "Pending" : `${Math.round(tracking.currentEtaMinutes ?? 0)} min`} />
           <Info icon={Route} label="Remaining" value={`${formatDistance(tracking.remainingDistanceKm)} km`} />
           <Info icon={Navigation} label="Location" value={tracking.currentLocation} />
         </div>
       </Card>
 
       <div className="split" style={{ marginTop: 24 }}>
-        <TrackingMap tracking={tracking} />
+        <Suspense fallback={<div className="tracking-map map-waiting">Loading map...</div>}>
+          <TrackingMap tracking={tracking} />
+        </Suspense>
         <Card>
           <span className="label-caps">Delivery partner</span>
           <h2 className="section-title" style={{ fontSize: 28, margin: "8px 0" }}>{tracking.driverName}</h2>
-          <p className="muted">Your driver is on the way. We will keep this page updated as your order moves.</p>
+          <p className="muted">{delivered ? "Your order has arrived." : "This page updates as your delivery progresses."}</p>
           <div className="card card-pad" style={{ boxShadow: "none", marginTop: 20 }}>
             <Truck size={22} style={{ color: "var(--primary)" }} />
             <div className="label-caps" style={{ marginTop: 10 }}>Current status</div>
-            <strong>{String(tracking.status ?? tracking.trackingStatus).replaceAll("_", " ")}</strong>
+            <strong>{String(tracking.trackingStatus ?? tracking.status).replaceAll("_", " ")}</strong>
           </div>
         </Card>
       </div>

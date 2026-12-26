@@ -18,6 +18,7 @@ public class TrackingSessionMapper {
                 trackingSession.getCustomerEmail(),
                 trackingSession.getWarehouseId(),
                 trackingSession.getSelectedRouteId(),
+                trackingSession.getRouteGeometry(),
                 driver.getDriverId(),
                 driver.getDriverName(),
                 trackingSession.getWarehouseLatitude(),

@@ -37,6 +37,9 @@ public class TrackingSession {
     @Column(name = "selected_route_id", nullable = false)
     private Long selectedRouteId;
 
+    @Column(name = "route_geometry", columnDefinition = "text")
+    private String routeGeometry;
+
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "driver_id", nullable = false)
     private Driver driver;

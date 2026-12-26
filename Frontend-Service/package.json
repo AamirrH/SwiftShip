@@ -9,11 +9,13 @@
     "preview": "vite preview --host 0.0.0.0"
   },
   "dependencies": {
+    "@mapbox/polyline": "^1.2.1",
     "@vitejs/plugin-react": "^4.3.4",
-    "vite": "^6.0.7",
+    "leaflet": "^1.9.4",
+    "lucide-react": "^0.468.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "lucide-react": "^0.468.0"
-  },
-  "devDependencies": {}
+    "react-leaflet": "^5.0.0",
+    "vite": "^6.0.7"
+  }
 }

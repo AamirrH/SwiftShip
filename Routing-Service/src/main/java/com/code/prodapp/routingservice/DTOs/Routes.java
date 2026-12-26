@@ -10,5 +10,6 @@ import lombok.NoArgsConstructor;
 public class Routes {
 
     private Summary summary;
+    private String geometry;
 
 }
