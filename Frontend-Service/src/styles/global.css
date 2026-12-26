@@ -1127,64 +1127,81 @@ a {
 }
 
 .tracking-map {
-  position: relative;
-  min-height: 360px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  isolation: isolate;
   overflow: hidden;
   border-radius: var(--radius-lg);
-  background:
-    linear-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.045) 1px, transparent 1px),
-    radial-gradient(circle at 70% 35%, rgba(156, 212, 161, 0.2), transparent 12rem),
-    #0b0e14;
-  background-size: 34px 34px, 34px 34px, auto, auto;
+  background: var(--surface-container);
 }
 
-.tracking-route-svg {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
+.map-waiting {
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 32px;
+  gap: 16px;
+  min-height: 240px;
 }
 
-.tracking-route-path,
-.tracking-route-shadow {
-  fill: none;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  vector-effect: non-scaling-stroke;
+.delivery-map {
+  flex: 1;
+  min-height: clamp(330px, 46vh, 520px);
+  font-family: inherit;
 }
 
-.tracking-route-shadow {
-  stroke: rgba(0, 0, 0, 0.44);
-  stroke-width: 8;
-}
-
-.tracking-route-path {
-  stroke: var(--primary);
-  stroke-width: 4;
-}
-
-.map-pin {
-  position: absolute;
+.delivery-map .delivery-pin {
   display: grid;
   place-items: center;
-  width: 46px;
-  height: 46px;
-  border-radius: 999px;
-  background: var(--surface-container);
+  background: #152636;
+  color: white;
+  border: 3px solid white;
+  border-radius: 50%;
+  box-shadow: 0 2px 8px #14243455;
+}
+
+.delivery-pin.destination {
+  background: #12644e;
+}
+
+.delivery-pin.driver {
+  background: #1961dd;
+  box-shadow: 0 0 0 7px #1961dd30, 0 3px 8px #14243466;
+}
+
+.map-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  font-size: 14px;
+}
+
+.map-toolbar strong {
+  margin-right: auto;
+}
+
+.map-toolbar button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px;
+  background: transparent;
   color: var(--primary);
-  border: 1px solid rgba(255, 181, 157, 0.48);
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.4);
+  border: 1px solid currentColor;
+  border-radius: 12px;
+  cursor: pointer;
 }
 
-.tracking-truck-pin {
-  transform: translate(-50%, -50%);
-  transition: left 420ms ease, top 420ms ease;
+.map-toolbar button:hover {
+  background: #ffffff12;
 }
 
-.tracking-home-pin {
-  transform: translate(-50%, -50%);
+.map-note {
+  font-size: 14px;
+  margin: 0 16px 14px;
 }
 
 .notification-card {

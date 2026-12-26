@@ -1,11 +1,14 @@
 import { Clock3, Navigation, Route, Truck } from "lucide-react";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { OrderTimeline } from "../components/orders/OrderTimeline.jsx";
-import { TrackingMap } from "../components/tracking/TrackingMap.jsx";
+
 import { Card } from "../components/ui/Card.jsx";
 import { StatusBadge } from "../components/ui/StatusBadge.jsx";
 import { api } from "../lib/api.js";
 import { useApiResource } from "../hooks/useApiResource.js";
+const TrackingMap = lazy(() => import("../components/tracking/TrackingMap.jsx")
+  .then(module => ({ default: module.TrackingMap })));
+
 const emptyTracking = {
   driverName: "Not assigned yet",
   status: "PENDING",
@@ -96,7 +99,9 @@ export function TrackingPage({ orderNumber }) {
       </Card>
 
       <div className="split" style={{ marginTop: 24 }}>
-        <TrackingMap tracking={tracking} />
+        <Suspense fallback={<div className="tracking-map map-waiting">Loading map...</div>}>
+          <TrackingMap tracking={tracking} />
+        </Suspense>
         <Card>
           <span className="label-caps">Delivery partner</span>
           <h2 className="section-title" style={{ fontSize: 28, margin: "8px 0" }}>{tracking.driverName}</h2>
