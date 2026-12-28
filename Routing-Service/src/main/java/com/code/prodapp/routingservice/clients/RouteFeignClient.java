@@ -8,7 +8,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 
-@FeignClient(name = "OpenRouteService",url = "https://api.openrouteservice.org")
+@FeignClient(name = "OpenRouteService", url = "https://api.heigit.org/openrouteservice")
 public interface RouteFeignClient {
 
     @PostMapping("/v2/directions/{profile}")
