@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Home, LocateFixed, Truck, Warehouse } from "lucide-react";
 import { divIcon } from "leaflet";
-import { MapContainer, Marker, Polyline, TileLayer, Tooltip } from "react-leaflet";
+import { MapContainer, Marker, Polyline, TileLayer, Tooltip, useMapEvent } from "react-leaflet";
 import { coordinate, roadPath, splitRoad } from "./road.js";
 import "leaflet/dist/leaflet.css";
 
@@ -60,16 +60,33 @@ export function TrackingMap({ tracking }) {
   return <DeliveryMap key={tracking.orderNumber} {...{ warehouse, home, moving, road, progress, delivered }} />;
 }
 
+function FollowDriver({ position, setFollowing }) {
+  const map = useMapEvent("dragstart", () => setFollowing(false));
+  useEffect(() => {
+    // Only recenter when the truck leaves the central third of the viewport.
+    if (!map.getBounds().pad(-1 / 3).contains(position)) {
+      map.panTo(position, { animate: false });
+    }
+  }, [map, position]);
+  return null;
+}
+
 function DeliveryMap({ warehouse, home, moving, road, progress, delivered }) {
   const map = useRef(null);
   const [tileError, setTileError] = useState(false);
+  const [following, setFollowing] = useState(false);
   const marker = useRef(null);
   const animated = useAnimatedProgress(progress, Boolean(road && moving));
   const route = road && splitRoad(road, animated);
   const position = !delivered && route?.point;
-  useEffect(() => {
-    marker.current?.getElement()?.style.setProperty("--heading", (route?.heading ?? 0) + "deg");
-  }, [route?.heading]);
+  const heading = route?.heading ?? 0;
+  const markerEvents = useMemo(() => {
+    function orient() {
+      marker.current?.getElement()?.style.setProperty("--heading", heading + "deg");
+    }
+    return { add: orient, move: orient };
+  }, [heading]);
+  useEffect(markerEvents.add, [markerEvents]);
   const bounds = useMemo(() => [warehouse, home, ...(road?.points ?? [])], [warehouse, home, road]);
   const options = { padding: [42, 42], maxZoom: 16 };
 
@@ -87,16 +104,23 @@ function DeliveryMap({ warehouse, home, moving, road, progress, delivered }) {
         </>}
         <Marker position={warehouse} icon={originIcon} title="Warehouse"><Tooltip>Warehouse</Tooltip></Marker>
         <Marker position={home} icon={homeIcon} title="Delivery address"><Tooltip>Delivery address</Tooltip></Marker>
-        {position && <Marker ref={marker} position={position} icon={driverIcon} title="Driver" zIndexOffset={1000}>
+        {position && <Marker ref={marker} eventHandlers={markerEvents} position={position} icon={driverIcon} title="Driver" zIndexOffset={1000}>
           <Tooltip>Driver</Tooltip>
         </Marker>}
+        {following && position && <FollowDriver position={position} setFollowing={setFollowing} />}
       </MapContainer>
       <div className="map-toolbar">
         <strong>{delivered ? "Delivered" : Math.floor(progress * 100) + "% complete"}</strong>
-        {position && <button type="button" onClick={() => map.current.setView(position, 16)}>
-          <LocateFixed size={16} /> Find driver
+        {position && <button type="button" aria-pressed={following} onClick={() => {
+          if (!following) map.current.setView(position, 16, { animate: false });
+          setFollowing(!following);
+        }}>
+          <LocateFixed size={16} /> {following ? "Following driver" : "Follow driver"}
         </button>}
-        <button type="button" onClick={() => map.current.fitBounds(bounds, options)}>Full route</button>
+        <button type="button" onClick={() => {
+          setFollowing(false);
+          map.current.fitBounds(bounds, { ...options, animate: false });
+        }}>Full route</button>
       </div>
       {!road && <p className="map-note">Road route unavailable. Only the warehouse and destination are shown.</p>}
       {tileError && <p className="map-note" role="status">Street tiles are temporarily unavailable.</p>}

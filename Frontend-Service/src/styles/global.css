@@ -1203,6 +1203,17 @@ a {
   background: #ffffff12;
 }
 
+.map-toolbar button[aria-pressed="true"] {
+  background: #155eef;
+  border-color: #155eef;
+  color: white;
+}
+
+.map-toolbar button:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 3px;
+}
+
 .map-note {
   font-size: 14px;
   margin: 0 16px 14px;
