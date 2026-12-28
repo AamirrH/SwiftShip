@@ -10,6 +10,17 @@ test("REST and socket updates never rewind progress", () => {
   assert.equal(newer(recent, {}), recent);
 });
 
+test("late REST geometry and partial socket frames preserve the same order's road", () => {
+  const initial = { orderNumber: 7, selectedRouteId: 1, routeGeometry: "??A??A", updatedAt: 100 };
+  const frame = { orderNumber: 7, remainingDistanceKm: 2, routeGeometry: null, updatedAt: 105 };
+  for (const result of [newer(initial, frame), newer(frame, initial)]) {
+    assert.equal(result.routeGeometry, initial.routeGeometry);
+    assert.equal(result.remainingDistanceKm, 2);
+  }
+  assert.equal(newer(initial, { ...frame, orderNumber: 8 }).routeGeometry, null);
+  assert.equal(newer(initial, { ...frame, selectedRouteId: 2 }).routeGeometry, null);
+});
+
 test("silent sockets trigger REST recovery and reconnect without leaking between orders", async () => {
   const tasks = new Map();
   const clock = {
