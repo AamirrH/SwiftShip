@@ -24,7 +24,7 @@ public class WebSocketRouteConfig {
                         .and()
                         .method(HttpMethod.GET)
                         .filters(filters -> filters.filter(authenticationFilter.apply(customerRoleConfig())))
-                        .uri("lb://TRACKING-SERVICE"))
+                        .uri("lb:ws://TRACKING-SERVICE"))
                 .build();
     }
 
