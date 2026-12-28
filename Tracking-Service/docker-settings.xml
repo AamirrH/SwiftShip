@@ -1,0 +1,24 @@
+<settings>
+    <profiles>
+        <profile>
+            <id>docker-build</id>
+            <repositories>
+                <repository>
+                    <id>google-central</id>
+                    <url>https://maven-central.storage-download.googleapis.com/maven2/</url>
+                    <snapshots><enabled>false</enabled></snapshots>
+                </repository>
+            </repositories>
+            <pluginRepositories>
+                <pluginRepository>
+                    <id>google-central</id>
+                    <url>https://maven-central.storage-download.googleapis.com/maven2/</url>
+                    <snapshots><enabled>false</enabled></snapshots>
+                </pluginRepository>
+            </pluginRepositories>
+        </profile>
+    </profiles>
+    <activeProfiles>
+        <activeProfile>docker-build</activeProfile>
+    </activeProfiles>
+</settings>
