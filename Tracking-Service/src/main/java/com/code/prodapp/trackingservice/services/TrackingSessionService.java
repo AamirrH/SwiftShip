@@ -51,7 +51,7 @@ public class TrackingSessionService {
         TrackingSession trackingSession = trackingSessionRepository.findByOrderNumber(orderNumber)
                 .orElseThrow(() -> new TrackingSessionNotFoundException("Tracking session not found for order " + orderNumber));
 
-        return trackingSessionMapper.mapToDTO(trackingSession);
+        return DeliveryProgress.project(trackingSessionMapper.mapToDTO(trackingSession), Instant.now());
     }
 
     private TrackingSession createTrackingSession(RouteCalculatedEvent routeCalculatedEvent, Driver assignedDriver){

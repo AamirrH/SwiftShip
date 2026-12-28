@@ -22,22 +22,24 @@ public class TrackingWebSocketPublisher {
     private final ConcurrentHashMap<Long, Set<WebSocketSession>> sessionsByOrderNumber = new ConcurrentHashMap<>();
 
     public void register(Long orderNumber, WebSocketSession session) {
-        sessionsByOrderNumber.computeIfAbsent(orderNumber, ignored -> ConcurrentHashMap.newKeySet())
-                .add(session);
+        sessionsByOrderNumber.compute(orderNumber, (key, current) -> {
+            Set<WebSocketSession> sessions = current == null ? ConcurrentHashMap.newKeySet() : current;
+            sessions.add(session);
+            return sessions;
+        });
         log.info("Tracking WebSocket connected orderNumber={} sessionId={}", orderNumber, session.getId());
     }
 
     public void unregister(Long orderNumber, WebSocketSession session) {
-        Set<WebSocketSession> sessions = sessionsByOrderNumber.get(orderNumber);
-        if (sessions == null) {
-            return;
-        }
-
-        sessions.remove(session);
-        if (sessions.isEmpty()) {
-            sessionsByOrderNumber.remove(orderNumber);
-        }
+        sessionsByOrderNumber.computeIfPresent(orderNumber, (key, sessions) -> {
+            sessions.remove(session);
+            return sessions.isEmpty() ? null : sessions;
+        });
         log.info("Tracking WebSocket disconnected orderNumber={} sessionId={}", orderNumber, session.getId());
+    }
+
+    public boolean hasSubscribers(Long orderNumber) {
+        return !sessionsByOrderNumber.getOrDefault(orderNumber, Set.of()).isEmpty();
     }
 
     public void publish(TrackingSessionResponseDTO trackingState) {
@@ -67,7 +69,7 @@ public class TrackingWebSocketPublisher {
                 session.sendMessage(new TextMessage(payload));
             }
             return true;
-        } catch (IOException exception) {
+        } catch (IOException | IllegalStateException exception) {
             log.warn("Could not send live tracking update orderNumber={} sessionId={}", orderNumber, session.getId());
             return false;
         }

@@ -42,7 +42,9 @@ public class TrackingWebSocketHandler extends TextWebSocketHandler {
         trackingWebSocketPublisher.register(resolvedOrderNumber, session);
 
         TrackingSessionResponseDTO latestState = liveTrackingStateService.getLatestState(resolvedOrderNumber);
-        session.sendMessage(new TextMessage(objectMapper.writeValueAsString(latestState)));
+        synchronized (session) {
+            if (session.isOpen()) session.sendMessage(new TextMessage(objectMapper.writeValueAsString(latestState)));
+        }
     }
 
     @Override

@@ -15,7 +15,8 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
-import java.util.List;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Service
 @RequiredArgsConstructor
@@ -25,93 +26,78 @@ public class TrackingSimulationService {
     private static final String TRACKING_EVENTS_TOPIC = "tracking-events";
     private static final String ETA_UPDATED_EVENT = "ETA_UPDATED";
     private static final String ORDER_DELIVERED_EVENT = "ORDER_DELIVERED";
-    private static final long SIMULATION_TICK_MILLISECONDS = 60000;
-    private static final double SIMULATION_TICK_SECONDS = SIMULATION_TICK_MILLISECONDS / 1000.0;
-
+    private final TrackingSessionMapper mapper;
     private final LiveTrackingStateService liveTrackingStateService;
     private final TrackingWebSocketPublisher trackingWebSocketPublisher;
     private final TrackingSessionRepository trackingSessionRepository;
     private final DriverService driverService;
     private final KafkaTemplate<String, Object> trackingKafkaTemplate;
-    private final Double DELIVERY_SPEED = 30.0; // 30 km/hr or 0.00834 km/s
 
-    // Driver does this, starts the delivery and sets status to TRANSIT
     @Transactional
     public void startDelivery(Long orderNumber) {
-        TrackingSession trackingSession = trackingSessionRepository.findByOrderNumber(orderNumber).orElseThrow(
-                () -> new TrackingSessionNotFoundException("Tracking Session for Order number " + orderNumber+" not found"));
-        // If found, change status to TRANSIT
-        trackingSession.setTrackingStatus(TrackingStatus.IN_TRANSIT);
-        trackingSession.setUpdatedAt(Instant.now());
-        trackingSessionRepository.save(trackingSession);
-
+        TrackingSession session = requireSession(orderNumber);
+        if (session.getTrackingStatus() != TrackingStatus.DRIVER_ASSIGNED
+                && session.getTrackingStatus() != TrackingStatus.PAUSED) return;
+        Instant now = Instant.now();
+        session.setTrackingStatus(TrackingStatus.IN_TRANSIT);
+        session.setUpdatedAt(now);
+        checkpoint(session, DeliveryProgress.project(mapper.mapToDTO(session), now), false);
     }
 
     @Transactional
     public void pauseDelivery(Long orderNumber) {
-        TrackingSession trackingSession = trackingSessionRepository.findByOrderNumber(orderNumber).orElseThrow(
-                () -> new TrackingSessionNotFoundException("Tracking Session for Order number " + orderNumber+" not found"));
-        // If found, change status to PAUSED
-        trackingSession.setTrackingStatus(TrackingStatus.PAUSED);
-        trackingSession.setUpdatedAt(Instant.now());
-        trackingSessionRepository.save(trackingSession);
-
+        TrackingSession session = requireSession(orderNumber);
+        if (session.getTrackingStatus() != TrackingStatus.IN_TRANSIT) return;
+        TrackingSessionResponseDTO state = DeliveryProgress.project(mapper.mapToDTO(session), Instant.now());
+        session.setTrackingStatus(TrackingStatus.PAUSED);
+        checkpoint(session, state, false);
     }
 
+    private TrackingSession requireSession(Long orderNumber) {
+        return trackingSessionRepository.findByOrderNumber(orderNumber).orElseThrow(
+                () -> new TrackingSessionNotFoundException("Tracking session not found for order " + orderNumber));
+    }
 
-    // @Schedule runs every 60 seconds when the application starts BUT the main application must have @EnableScheduling
-    // 60 seconds keeps production/free-tier database, Redis, and Kafka writes much lower than a 5 second tick.
-    // Important Point -> The delivery should be simulated whether it is tracked.
     @Transactional
-    @Scheduled(fixedRate = SIMULATION_TICK_MILLISECONDS)
+    @Scheduled(fixedRate = 5000)
     public void simulateActiveDeliveries() {
-        Double distanceCoveredInCurrentTick = (DELIVERY_SPEED/3600.0)*SIMULATION_TICK_SECONDS;
-        List<TrackingSession> trackingSessionList = trackingSessionRepository
-                .findAllByTrackingStatus(TrackingStatus.IN_TRANSIT);
-        // If deliveries have not started, return.
-        if(trackingSessionList.isEmpty()){
-            return;
-        }
-        for (TrackingSession trackingSession : trackingSessionList) {
-            // What if customer lives almost near to the warehouse? then remainingDistance and currentEtaMinutes might become negative so we take 0
-            double remainingDistanceKm = Math.max(0.0,
-                    trackingSession.getRemainingDistanceKm() - distanceCoveredInCurrentTick);
-            double currentEtaMinutes = Math.max(0.0, (remainingDistanceKm / DELIVERY_SPEED) * 60.0);
+        Instant now = Instant.now();
+        for (TrackingSession session : trackingSessionRepository.findAllByTrackingStatus(TrackingStatus.IN_TRANSIT)) {
+            boolean due = !now.isBefore(session.getUpdatedAt().plusSeconds(60));
+            if (!due && !trackingWebSocketPublisher.hasSubscribers(session.getOrderNumber())
+                    && now.isBefore(session.getUpdatedAt().plusMillis(
+                            DeliveryProgress.millisToArrival(session.getRemainingDistanceKm())))) continue;
 
-            trackingSession.setRemainingDistanceKm(remainingDistanceKm);
-            trackingSession.setCurrentEtaMinutes(currentEtaMinutes);
-
-            // progress -> distanceCovered/totalDistance
-            double distanceCovered = trackingSession.getTotalDistanceKm()-trackingSession.getRemainingDistanceKm();
-            double progress = trackingSession.getTotalDistanceKm() == 0.0
-                    ? 1.0
-                    : Math.min(1.0, distanceCovered/trackingSession.getTotalDistanceKm());
-
-            RoadPath.Point position = RoadPath.position(trackingSession.getRouteGeometry(), progress)
-                    .orElseGet(() -> new RoadPath.Point(trackingSession.getWarehouseLatitude(),
-                            trackingSession.getWarehouseLongitude()).towards(new RoadPath.Point(
-                            trackingSession.getCustomerLatitude(), trackingSession.getCustomerLongitude()), progress));
-            trackingSession.setCurrentLatitude(position.latitude());
-            trackingSession.setCurrentLongitude(position.longitude());
-            if (remainingDistanceKm == 0.0) {
-                markDeliveryComplete(trackingSession);
-            }
-            trackingSession.setUpdatedAt(Instant.now());
-            // Saves to Database
-            trackingSessionRepository.save(trackingSession);
-            // Saves to Redis
-            TrackingSessionResponseDTO latestTrackingState = liveTrackingStateService.saveLatestState(trackingSession);
-            // Pushes to WebSocket subscribers
-            trackingWebSocketPublisher.publish(latestTrackingState);
-
-            publishEtaUpdatedEvent(trackingSession);
-            if (TrackingStatus.DELIVERED.equals(trackingSession.getTrackingStatus())) {
-                publishOrderDeliveredEvent(trackingSession);
+            TrackingSessionResponseDTO state = DeliveryProgress.project(mapper.mapToDTO(session), now);
+            if (due || state.getRemainingDistanceKm() <= 0) {
+                checkpoint(session, state, true);
+            } else {
+                trackingWebSocketPublisher.publish(state);
             }
         }
+    }
 
+    private void checkpoint(TrackingSession session, TrackingSessionResponseDTO state, boolean sendEta) {
+        session.setUpdatedAt(state.getUpdatedAt());
+        session.setRemainingDistanceKm(state.getRemainingDistanceKm());
+        session.setCurrentEtaMinutes(state.getCurrentEtaMinutes());
+        if (state.getCurrentLatitude() != null) {
+            session.setCurrentLatitude(state.getCurrentLatitude());
+            session.setCurrentLongitude(state.getCurrentLongitude());
+        }
+        boolean delivered = state.getRemainingDistanceKm() <= 0;
+        if (delivered) markDeliveryComplete(session);
+        trackingSessionRepository.save(session);
 
-
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                TrackingSessionResponseDTO saved = liveTrackingStateService.saveLatestState(session);
+                trackingWebSocketPublisher.publish(saved);
+                if (sendEta || delivered) publishEtaUpdatedEvent(session);
+                if (delivered) publishOrderDeliveredEvent(session);
+            }
+        });
     }
 
     private void markDeliveryComplete(TrackingSession trackingSession) {
