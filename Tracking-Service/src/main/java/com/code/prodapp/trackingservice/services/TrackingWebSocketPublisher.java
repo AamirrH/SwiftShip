@@ -1,8 +1,8 @@
 package com.code.prodapp.trackingservice.services;
 
 import com.code.prodapp.trackingservice.DTOs.TrackingSessionResponseDTO;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -18,7 +18,7 @@ import java.util.concurrent.ConcurrentHashMap;
 @Slf4j
 public class TrackingWebSocketPublisher {
 
-    private final ObjectMapper objectMapper;
+    private final JsonMapper objectMapper;
     private final ConcurrentHashMap<Long, Set<WebSocketSession>> sessionsByOrderNumber = new ConcurrentHashMap<>();
 
     public void register(Long orderNumber, WebSocketSession session) {
@@ -51,7 +51,7 @@ public class TrackingWebSocketPublisher {
         String payload;
         try {
             payload = objectMapper.writeValueAsString(trackingState);
-        } catch (JsonProcessingException exception) {
+        } catch (JacksonException exception) {
             log.warn("Could not serialize live tracking update for order {}", trackingState.getOrderNumber());
             return;
         }
