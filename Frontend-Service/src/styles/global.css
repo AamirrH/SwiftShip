@@ -1165,6 +1165,10 @@ a {
   background: #12644e;
 }
 
+.delivery-pin.driver svg {
+  transform: rotate(var(--heading, 0deg));
+}
+
 .delivery-pin.driver {
   background: #1961dd;
   box-shadow: 0 0 0 7px #1961dd30, 0 3px 8px #14243466;
