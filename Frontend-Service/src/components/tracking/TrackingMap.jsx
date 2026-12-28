@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Home, LocateFixed, Truck, Warehouse } from "lucide-react";
-import { divIcon, latLng } from "leaflet";
-import { MapContainer, Marker, Polyline, TileLayer, Tooltip } from "react-leaflet";
-import polyline from "@mapbox/polyline";
+import { divIcon } from "leaflet";
+import { MapContainer, Marker, Polyline, TileLayer, Tooltip, useMapEvent } from "react-leaflet";
+import { coordinate, roadPath, splitRoad } from "./road.js";
 import "leaflet/dist/leaflet.css";
 
 function pin(Icon, type) {
@@ -19,38 +19,12 @@ const originIcon = pin(Warehouse, "warehouse");
 const homeIcon = pin(Home, "destination");
 const driverIcon = pin(Truck, "driver");
 
-function coordinate(lat, lng) {
-  return Number.isFinite(lat) && Math.abs(lat) <= 90 && Number.isFinite(lng) && Math.abs(lng) <= 180
-    ? [lat, lng] : null;
-}
-
-function roadPath(encoded) {
-  // Reject incomplete coordinate pairs before decoding variable-length ORS deltas.
-  if (typeof encoded !== "string" || !/^(?:[_-~]{0,5}[?-^][_-~]{0,5}[?-^]){2,}$/.test(encoded)) return null;
-  const points = polyline.decode(encoded);
-  if (!points.every(([lat, lng]) => coordinate(lat, lng))) return null;
-  const distances = [0];
-  for (let i = 1; i < points.length; i++) {
-    distances.push(distances[i - 1] + latLng(points[i - 1]).distanceTo(points[i]));
-  }
-  return distances.at(-1) > 0 ? { points, distances } : null;
-}
-
-function splitRoad({ points, distances }, progress) {
-  const target = distances.at(-1) * progress;
-  let i = 1;
-  while (i < points.length - 1 && distances[i] <= target) i++;
-  const fraction = (target - distances[i - 1]) / (distances[i] - distances[i - 1] || 1);
-  const point = points[i - 1].map((start, axis) => start + (points[i][axis] - start) * fraction);
-  return { point, done: [...points.slice(0, i), point], ahead: [point, ...points.slice(i)] };
-}
-
-function useAnimatedProgress(target) {
+function useAnimatedProgress(target, moving) {
   const [value, setValue] = useState(target);
   const previous = useRef(target);
   useEffect(() => {
     const from = previous.current;
-    if (target <= from || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (!moving || target <= from || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       previous.current = target;
       setValue(target);
       return;
@@ -58,21 +32,21 @@ function useAnimatedProgress(target) {
     const start = performance.now();
     let frame;
     function step(now) {
-      const t = Math.min(1, Math.max(0, (now - start) / 1200));
+      const t = Math.min(1, Math.max(0, (now - start) / 5000));
       previous.current = t === 1 ? target : from + (target - from) * t;
       setValue(previous.current);
       if (t < 1) frame = requestAnimationFrame(step);
     }
     frame = requestAnimationFrame(step);
     return () => cancelAnimationFrame(frame);
-  }, [target]);
+  }, [target, moving]);
   return value;
 }
 
 export function TrackingMap({ tracking }) {
   const warehouse = coordinate(tracking.warehouseLatitude, tracking.warehouseLongitude);
   const home = coordinate(tracking.customerLatitude, tracking.customerLongitude);
-  const driver = coordinate(tracking.currentLatitude, tracking.currentLongitude);
+  const moving = tracking.trackingStatus === "IN_TRANSIT";
   const road = useMemo(() => roadPath(tracking.routeGeometry), [tracking.routeGeometry]);
   const delivered = tracking.trackingStatus === "DELIVERED";
   const progress = delivered ? 1 : tracking.totalDistanceKm > 0 && tracking.remainingDistanceKm != null
@@ -83,16 +57,37 @@ export function TrackingMap({ tracking }) {
       {tracking.orderNumber ? "The map will appear once a warehouse is assigned." : "Select an order to view its route."}
     </div>;
   }
-  return <DeliveryMap key={tracking.orderNumber} {...{ warehouse, home, driver, road, progress, delivered }} />;
+  return <DeliveryMap key={tracking.orderNumber} {...{ warehouse, home, moving, road, progress, delivered }} />;
 }
 
-function DeliveryMap({ warehouse, home, driver, road, progress, delivered }) {
+function FollowDriver({ position, setFollowing }) {
+  const map = useMapEvent("dragstart", () => setFollowing(false));
+  useEffect(() => {
+    // Only recenter when the truck leaves the central third of the viewport.
+    if (!map.getBounds().pad(-1 / 3).contains(position)) {
+      map.panTo(position, { animate: false });
+    }
+  }, [map, position]);
+  return null;
+}
+
+function DeliveryMap({ warehouse, home, moving, road, progress, delivered }) {
   const map = useRef(null);
   const [tileError, setTileError] = useState(false);
-  const animated = useAnimatedProgress(progress);
+  const [following, setFollowing] = useState(false);
+  const marker = useRef(null);
+  const animated = useAnimatedProgress(progress, Boolean(road && moving));
   const route = road && splitRoad(road, animated);
-  const position = delivered ? home : route && animated !== progress ? route.point : driver;
-  const bounds = [warehouse, home, ...(road?.points ?? []), ...(driver ? [driver] : [])];
+  const position = !delivered && route?.point;
+  const heading = route?.heading ?? 0;
+  const markerEvents = useMemo(() => {
+    function orient() {
+      marker.current?.getElement()?.style.setProperty("--heading", heading + "deg");
+    }
+    return { add: orient, move: orient };
+  }, [heading]);
+  useEffect(markerEvents.add, [markerEvents]);
+  const bounds = useMemo(() => [warehouse, home, ...(road?.points ?? [])], [warehouse, home, road]);
   const options = { padding: [42, 42], maxZoom: 16 };
 
   return (
@@ -102,25 +97,32 @@ function DeliveryMap({ warehouse, home, driver, road, progress, delivered }) {
         <TileLayer url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
           eventHandlers={{ tileerror: () => setTileError(true), tileload: () => setTileError(false) }} />
-        {route ? <>
-          <Polyline positions={road.points} color="white" weight={9} />
-          <Polyline positions={route.done} color="#65758a" weight={5} />
-          <Polyline positions={route.ahead} color="#1961dd" weight={5} />
-        </> : <Polyline positions={[warehouse, home]} color="#53667a" dashArray="6 9" weight={4} />}
+        {route && <>
+          <Polyline positions={road.points} color="white" weight={11} smoothFactor={0.25} />
+          <Polyline positions={route.done} color="#64748b" weight={6} smoothFactor={0.25} />
+          <Polyline positions={route.ahead} color="#155eef" weight={7} smoothFactor={0.25} />
+        </>}
         <Marker position={warehouse} icon={originIcon} title="Warehouse"><Tooltip>Warehouse</Tooltip></Marker>
         <Marker position={home} icon={homeIcon} title="Delivery address"><Tooltip>Delivery address</Tooltip></Marker>
-        {position && !delivered && <Marker position={position} icon={driverIcon} title="Driver" zIndexOffset={1000}>
+        {position && <Marker ref={marker} eventHandlers={markerEvents} position={position} icon={driverIcon} title="Driver" zIndexOffset={1000}>
           <Tooltip>Driver</Tooltip>
         </Marker>}
+        {following && position && <FollowDriver position={position} setFollowing={setFollowing} />}
       </MapContainer>
       <div className="map-toolbar">
         <strong>{delivered ? "Delivered" : Math.floor(progress * 100) + "% complete"}</strong>
-        {driver && !delivered && <button type="button" onClick={() => map.current.setView(position, 16)}>
-          <LocateFixed size={16} /> Find driver
+        {position && <button type="button" aria-pressed={following} onClick={() => {
+          if (!following) map.current.setView(position, 16, { animate: false });
+          setFollowing(!following);
+        }}>
+          <LocateFixed size={16} /> {following ? "Following driver" : "Follow driver"}
         </button>}
-        <button type="button" onClick={() => map.current.fitBounds(bounds, options)}>Full route</button>
+        <button type="button" onClick={() => {
+          setFollowing(false);
+          map.current.fitBounds(bounds, { ...options, animate: false });
+        }}>Full route</button>
       </div>
-      {!road && <p className="map-note">Road route unavailable. The dashed line shows an estimate.</p>}
+      {!road && <p className="map-note">Road route unavailable. Only the warehouse and destination are shown.</p>}
       {tileError && <p className="map-note" role="status">Street tiles are temporarily unavailable.</p>}
     </div>
   );

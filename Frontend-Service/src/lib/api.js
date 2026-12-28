@@ -155,7 +155,7 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify(payload),
     }),
-  getTracking: (orderNumber) => request(`/tracking/orders/${orderNumber}`),
+  getTracking: (orderNumber, signal) => request(`/tracking/orders/${orderNumber}`, { signal }),
   connectTracking: (orderNumber) => new WebSocket(buildWebSocketUrl(`/ws/tracking/orders/${orderNumber}`)),
   getWarehouses: () => request("/admin/warehouses"),
   getWarehouse: (id) => request(`/admin/warehouses/${id}`),

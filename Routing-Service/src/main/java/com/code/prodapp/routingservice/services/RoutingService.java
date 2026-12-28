@@ -54,31 +54,65 @@ public class RoutingService {
     @CircuitBreaker(name = "routingCircuitBreaker", fallbackMethod = "routeCalculationFallback")
     @RateLimiter(name = "routingServiceRateLimiter")
     public List<RouteServiceDTO> getAllRoutes(RouteRequestDTO routeRequestDTO) {
-        AtomicLong counter = new AtomicLong(1L);
-        RouteResponseDTO routeResponseDTO = routeFeignClient.getAllRoutes(apiKey, drivingProfile, routeRequestDTO);
-        if (routeResponseDTO == null || routeResponseDTO.getRoutes() == null || routeResponseDTO.getRoutes().isEmpty()) {
-            log.warn("External route service returned no routes. Using local fallback route.");
-            return List.of(buildFallbackRoute(routeRequestDTO));
+        RouteRequestDTO single = new RouteRequestDTO();
+        single.setCoordinates(routeRequestDTO.getCoordinates());
+        try {
+            if (routeRequestDTO.getAlternativeRoutes() != null) {
+                try {
+                    List<RouteServiceDTO> alternatives = requestRoads(routeRequestDTO);
+                    if (!alternatives.isEmpty()) return alternatives;
+                    log.warn("No usable alternative geometry, requesting one driving route");
+                } catch (feign.FeignException failure) {
+                    // Changing the request cannot fix credentials, quotas or a service outage.
+                    if (failure.status() != 400 && failure.status() != 413 && failure.status() != 422) throw failure;
+                    log.warn("Alternatives rejected (HTTP {}), requesting one driving route", failure.status());
+                }
+            }
+            List<RouteServiceDTO> routes = requestRoads(single);
+            if (!routes.isEmpty()) return routes;
+            log.warn("No usable driving geometry, providing ETA only");
+        } catch (feign.FeignException failure) {
+            log.warn("Directions request failed (HTTP {}), providing ETA only", failure.status());
         }
+        return List.of(buildFallbackRoute(single));
+    }
 
-        List<RouteServiceDTO> routes = routeResponseDTO
-                .getRoutes()
-                .stream()
+    private List<RouteServiceDTO> requestRoads(RouteRequestDTO request) {
+        RouteResponseDTO result = routeFeignClient.getAllRoutes(apiKey, drivingProfile, request);
+        if (result == null || result.getRoutes() == null) return List.of();
+        AtomicLong counter = new AtomicLong(1L);
+        return result.getRoutes().stream()
                 .map(route -> toRouteServiceDTO(route, counter.getAndIncrement()))
                 .filter(this::isValidRouteServiceDTO)
-                .collect(Collectors.toList());
+                .filter(route -> hasRoadGeometry(route.getGeometry()))
+                .toList();
+    }
 
-        if (routes.isEmpty()) {
-            log.warn("External route service returned only invalid routes. Using local fallback route.");
-            return List.of(buildFallbackRoute(routeRequestDTO));
+    // ORS encodes pairs of signed E5 coordinate deltas, each terminated by a low chunk.
+    static boolean hasRoadGeometry(String encoded) {
+        if (encoded == null) return false;
+        long[] point = new long[2];
+        int axis = 0, shift = 0, value = 0;
+        boolean moved = false;
+        for (int i = 0; i < encoded.length(); i++) {
+            int chunk = encoded.charAt(i) - 63;
+            if (chunk < 0 || chunk > 63 || shift > 25) return false;
+            value |= (chunk & 31) << shift;
+            if (chunk >= 32) {
+                shift += 5;
+                continue;
+            }
+            if (axis >= 2 && value != 0) moved = true;
+            point[axis % 2] += (value >>> 1) ^ -(value & 1);
+            if (Math.abs(point[0]) > 9000000 || Math.abs(point[1]) > 18000000) return false;
+            axis++;
+            shift = value = 0;
         }
-
-        return routes;
-
+        return moved && axis % 2 == 0 && shift == 0;
     }
 
     public List<RouteServiceDTO> routeCalculationFallback(RouteRequestDTO routeRequestDTO, Throwable throwable) {
-        log.warn("Route calculation fallback hit reason={}", throwable.getMessage());
+        log.warn("Route calculation fallback hit reason={}", throwable.getClass().getSimpleName());
         return List.of(buildFallbackRoute(routeRequestDTO));
     }
 
@@ -139,6 +173,7 @@ public class RoutingService {
         selectedRoute.setRouteGeometry(selection.geometry());
         selectedRoute.setReasoning(modelRouteResponse.getReasoning());
         routeRepository.save(selectedRoute);
+        log.info("Route orderNumber={} roadAvailable={}", selectedRoute.getOrderId(), selection.geometry() != null);
         log.info("Saved selected route for orderNumber={} selectedRouteId={} totalDistance={} timeToReach={}",
                 selectedRoute.getOrderId(),
                 selectedRoute.getSelectedRouteId(),
@@ -185,8 +220,13 @@ public class RoutingService {
         try {
             routeServiceDTOS = getAllRoutes(routeRequestDTO);
         } catch (RuntimeException exception) {
-            log.warn("External route calculation failed. Using local fallback route reason={}", exception.getMessage());
+            log.warn("External route calculation failed. Using local fallback route reason={}", exception.getClass().getSimpleName());
             routeServiceDTOS = List.of(buildFallbackRoute(routeRequestDTO));
+        }
+
+        if (routeServiceDTOS.size() == 1) {
+            RouteServiceDTO only = routeServiceDTOS.getFirst();
+            return selectionOf(only, only.getGeometry() == null ? "Road unavailable, estimated ETA only." : "Single driving route.");
         }
 
         String systemPrompt = """

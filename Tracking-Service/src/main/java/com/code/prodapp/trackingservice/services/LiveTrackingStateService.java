@@ -33,12 +33,13 @@ public class LiveTrackingStateService {
         return trackingSessionResponseDTO;
     }
 
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
     public TrackingSessionResponseDTO getLatestState(Long orderNumber) {
         try {
             TrackingSessionResponseDTO cachedState = trackingRedisTemplate.opsForValue()
                     .get(buildTrackingOrderKey(orderNumber));
             if (cachedState != null) {
-                return cachedState;
+                return DeliveryProgress.project(cachedState, java.time.Instant.now());
             }
         } catch (RedisConnectionFailureException exception) {
             log.warn("Could not fetch live tracking state from Redis for order {}", orderNumber);
@@ -48,7 +49,7 @@ public class LiveTrackingStateService {
                 .orElseThrow(() -> new TrackingSessionNotFoundException(
                         "Tracking Session with order number #" + orderNumber + " not found"));
 
-        return saveLatestState(trackingSession);
+        return DeliveryProgress.project(saveLatestState(trackingSession), java.time.Instant.now());
     }
 
     private String buildTrackingOrderKey(Long orderNumber) {

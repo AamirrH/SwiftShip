@@ -10,6 +10,7 @@ import java.util.List;
 public class RouteRequestDTO {
 
     private List<List<Double>> coordinates;
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     @JsonProperty("alternative_routes")
     private AlternativeRoutes alternativeRoutes;
 

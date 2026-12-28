@@ -11,6 +11,7 @@ public interface TrackingSessionRepository extends JpaRepository<TrackingSession
 
     Optional<TrackingSession> findByOrderNumber(Long orderNumber);
 
+    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = "driver")
     List<TrackingSession> findAllByTrackingStatus(TrackingStatus trackingStatus);
 
 }

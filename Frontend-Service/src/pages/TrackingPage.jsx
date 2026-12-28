@@ -4,6 +4,7 @@ import { OrderTimeline } from "../components/orders/OrderTimeline.jsx";
 
 import { Card } from "../components/ui/Card.jsx";
 import { StatusBadge } from "../components/ui/StatusBadge.jsx";
+import { newer, watchTracking } from "../lib/liveTracking.js";
 import { api } from "../lib/api.js";
 import { useApiResource } from "../hooks/useApiResource.js";
 const TrackingMap = lazy(() => import("../components/tracking/TrackingMap.jsx")
@@ -34,56 +35,13 @@ function OrderTracking({ orderNumber }) {
   const [liveTracking, setLiveTracking] = useState(null);
   const [socketStatus, setSocketStatus] = useState("connecting");
 
-  const latest = liveTracking && (!data.updatedAt || Date.parse(liveTracking.updatedAt) >= Date.parse(data.updatedAt))
-    ? liveTracking : data;
+  const latest = newer(data, liveTracking);
   const delivered = latest.trackingStatus === "DELIVERED";
 
   useEffect(() => {
     if (!trackingOrderNumber || delivered) return;
-
-    let socket;
-    let timer;
-    let active = true;
-    let delay = 1000;
-
-    function retry() {
-      if (!active) return;
-      setSocketStatus("reconnecting");
-      timer = setTimeout(connect, delay);
-      delay = Math.min(30000, delay * 2);
-    }
-
-    function connect() {
-      try {
-        socket = api.connectTracking(trackingOrderNumber);
-      } catch {
-        retry();
-        return;
-      }
-      socket.onopen = () => {
-        if (active) setSocketStatus("live");
-      };
-      socket.onmessage = (event) => {
-        if (!active) return;
-        try {
-          const next = JSON.parse(event.data);
-          if (String(next?.orderNumber) !== String(trackingOrderNumber)) return;
-          setLiveTracking(previous => previous && Date.parse(previous.updatedAt) > Date.parse(next.updatedAt)
-            ? previous : next);
-          delay = 1000;
-        } catch {
-          socket.close();
-        }
-      };
-      socket.onclose = retry;
-    }
-
-    connect();
-    return () => {
-      active = false;
-      clearTimeout(timer);
-      socket?.close();
-    };
+    return watchTracking(api, trackingOrderNumber,
+      next => setLiveTracking(previous => newer(previous, next)), setSocketStatus);
   }, [trackingOrderNumber, delivered]);
 
   const tracking = {
@@ -208,7 +166,7 @@ function socketMessage(socketStatus) {
     return "Connecting live updates...";
   }
   if (socketStatus === "reconnecting") {
-    return "Live updates are reconnecting.";
+    return "Reconnecting. Checking the latest position automatically.";
   }
   return "Live updates are temporarily offline.";
 }

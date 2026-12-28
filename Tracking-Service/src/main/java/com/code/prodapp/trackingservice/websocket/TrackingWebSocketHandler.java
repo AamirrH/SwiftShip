@@ -3,7 +3,7 @@ package com.code.prodapp.trackingservice.websocket;
 import com.code.prodapp.trackingservice.DTOs.TrackingSessionResponseDTO;
 import com.code.prodapp.trackingservice.services.LiveTrackingStateService;
 import com.code.prodapp.trackingservice.services.TrackingWebSocketPublisher;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -27,7 +27,7 @@ public class TrackingWebSocketHandler extends TextWebSocketHandler {
 
     private final LiveTrackingStateService liveTrackingStateService;
     private final TrackingWebSocketPublisher trackingWebSocketPublisher;
-    private final ObjectMapper objectMapper;
+    private final JsonMapper objectMapper;
 
     @Override
     public void afterConnectionEstablished(WebSocketSession session) throws Exception {
@@ -42,7 +42,9 @@ public class TrackingWebSocketHandler extends TextWebSocketHandler {
         trackingWebSocketPublisher.register(resolvedOrderNumber, session);
 
         TrackingSessionResponseDTO latestState = liveTrackingStateService.getLatestState(resolvedOrderNumber);
-        session.sendMessage(new TextMessage(objectMapper.writeValueAsString(latestState)));
+        synchronized (session) {
+            if (session.isOpen()) session.sendMessage(new TextMessage(objectMapper.writeValueAsString(latestState)));
+        }
     }
 
     @Override
