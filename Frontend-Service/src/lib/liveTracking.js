@@ -9,7 +9,14 @@ export function newer(previous, next) {
   if (!next || previous.trackingStatus === "DELIVERED") return previous;
   const before = timestamp(previous.updatedAt);
   const after = timestamp(next.updatedAt);
-  return Number.isFinite(before) && (!Number.isFinite(after) || before > after) ? previous : next;
+  const mostRecent = Number.isFinite(before) && (!Number.isFinite(after) || before > after) ? previous : next;
+  const other = mostRecent === next ? previous : next;
+  // A progress-only frame must not erase the road supplied by the initial snapshot.
+  if (mostRecent.routeGeometry || !other.routeGeometry || mostRecent.orderNumber == null
+      || String(mostRecent.orderNumber) !== String(other.orderNumber)
+      || (mostRecent.selectedRouteId != null && other.selectedRouteId != null
+        && mostRecent.selectedRouteId !== other.selectedRouteId)) return mostRecent;
+  return { ...mostRecent, routeGeometry: other.routeGeometry, selectedRouteId: other.selectedRouteId };
 }
 
 export function watchTracking(api, order, update, status, clock = globalThis) {
