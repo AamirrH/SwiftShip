@@ -47,6 +47,7 @@ export function TrackingMap({ tracking }) {
   const warehouse = coordinate(tracking.warehouseLatitude, tracking.warehouseLongitude);
   const home = coordinate(tracking.customerLatitude, tracking.customerLongitude);
   const moving = tracking.trackingStatus === "IN_TRANSIT";
+  const reported = coordinate(tracking.currentLatitude, tracking.currentLongitude);
   const road = useMemo(() => roadPath(tracking.routeGeometry), [tracking.routeGeometry]);
   const delivered = tracking.trackingStatus === "DELIVERED";
   const progress = delivered ? 1 : tracking.totalDistanceKm > 0 && tracking.remainingDistanceKm != null
@@ -57,7 +58,7 @@ export function TrackingMap({ tracking }) {
       {tracking.orderNumber ? "The map will appear once a warehouse is assigned." : "Select an order to view its route."}
     </div>;
   }
-  return <DeliveryMap key={tracking.orderNumber} {...{ warehouse, home, moving, road, progress, delivered }} />;
+  return <DeliveryMap key={tracking.orderNumber} {...{ warehouse, home, reported, moving, road, progress, delivered }} />;
 }
 
 function FollowDriver({ position, setFollowing }) {
@@ -71,14 +72,14 @@ function FollowDriver({ position, setFollowing }) {
   return null;
 }
 
-function DeliveryMap({ warehouse, home, moving, road, progress, delivered }) {
+function DeliveryMap({ warehouse, home, reported, moving, road, progress, delivered }) {
   const map = useRef(null);
   const [tileError, setTileError] = useState(false);
   const [following, setFollowing] = useState(false);
   const marker = useRef(null);
   const animated = useAnimatedProgress(progress, Boolean(road && moving));
   const route = road && splitRoad(road, animated);
-  const position = !delivered && route?.point;
+  const position = delivered ? null : route?.point ?? reported;
   const heading = route?.heading ?? 0;
   const markerEvents = useMemo(() => {
     function orient() {
@@ -87,12 +88,13 @@ function DeliveryMap({ warehouse, home, moving, road, progress, delivered }) {
     return { add: orient, move: orient };
   }, [heading]);
   useEffect(markerEvents.add, [markerEvents]);
-  const bounds = useMemo(() => [warehouse, home, ...(road?.points ?? [])], [warehouse, home, road]);
-  const options = { padding: [42, 42], maxZoom: 16 };
+  const bounds = useMemo(() => [warehouse, home, ...(road?.points ?? (reported ? [reported] : []))],
+    [warehouse, home, road, reported]);
+  const options = { padding: [42, 42], maxZoom: 17, animate: false };
 
   return (
     <div className="tracking-map">
-      <MapContainer ref={map} bounds={bounds} boundsOptions={options} scrollWheelZoom={false} zoomAnimation={false}
+      <MapContainer key={road ? "road" : "endpoints"} ref={map} bounds={bounds} boundsOptions={options} scrollWheelZoom={false} zoomAnimation={false}
         className="delivery-map" aria-label="Delivery route">
         <TileLayer url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
@@ -105,7 +107,7 @@ function DeliveryMap({ warehouse, home, moving, road, progress, delivered }) {
         <Marker position={warehouse} icon={originIcon} title="Warehouse"><Tooltip>Warehouse</Tooltip></Marker>
         <Marker position={home} icon={homeIcon} title="Delivery address"><Tooltip>Delivery address</Tooltip></Marker>
         {position && <Marker ref={marker} eventHandlers={markerEvents} position={position} icon={driverIcon} title="Driver" zIndexOffset={1000}>
-          <Tooltip>Driver</Tooltip>
+          <Tooltip>{route ? "Driver" : "Last reported driver position"}</Tooltip>
         </Marker>}
         {following && position && <FollowDriver position={position} setFollowing={setFollowing} />}
       </MapContainer>
@@ -122,7 +124,9 @@ function DeliveryMap({ warehouse, home, moving, road, progress, delivered }) {
           map.current.fitBounds(bounds, { ...options, animate: false });
         }}>Full route</button>
       </div>
-      {!road && <p className="map-note">Road route unavailable. Only the warehouse and destination are shown.</p>}
+      {!road && <p className="map-note" role="status">{position
+        ? "Road route unavailable. Showing the last reported driver position."
+        : "Road route unavailable. Only the warehouse and destination are shown."}</p>}
       {tileError && <p className="map-note" role="status">Street tiles are temporarily unavailable.</p>}
     </div>
   );
