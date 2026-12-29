@@ -22,7 +22,7 @@ class TrackingWebSocketTest {
         JsonMapper json = JsonMapper.builder().build();
         var publisher = new TrackingWebSocketPublisher(json);
         var state = mock(LiveTrackingStateService.class);
-        var handler = new TrackingWebSocketHandler(state, publisher, json);
+        var handler = new TrackingWebSocketHandler(state, publisher);
         var socket = mock(WebSocketSession.class);
         when(socket.getUri()).thenReturn(URI.create("ws://localhost/ws/tracking/orders/42"));
         when(socket.getAttributes()).thenReturn(new HashMap<>());
@@ -51,6 +51,10 @@ class TrackingWebSocketTest {
         assertEquals("2026-12-28T12:00:00Z", first.get("updatedAt").asString());
         assertEquals("2026-12-28T12:00:05Z", second.get("updatedAt").asString());
         assertEquals("??gE??gE", second.get("routeGeometry").asString());
+        assertEquals(1L, first.get("sequenceId").asLong());
+        assertEquals(2L, second.get("sequenceId").asLong());
+        assertTrue(first.get("serverSentAt").asLong() > 0);
+        assertTrue(second.get("serverSentAt").asLong() >= first.get("serverSentAt").asLong());
         assertEquals(42L, second.get("orderNumber").asLong());
     }
 }
