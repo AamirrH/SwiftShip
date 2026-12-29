@@ -7,6 +7,9 @@ resilience4j:
     instances:
       routingServiceRetry:
         base-config: default
+        retry-exceptions:
+          - feign.RetryableException
+          - feign.FeignException$FeignServerException
 
   ratelimiter:
     instances:
@@ -19,6 +22,9 @@ resilience4j:
     instances:
       routingCircuitBreaker:
         register-health-indicator: true
+        ignore-exceptions:
+          - feign.FeignException$FeignClientException
+          - io.github.resilience4j.ratelimiter.RequestNotPermitted
         sliding-window-size: 10
         failure-rate-threshold: 50
         wait-duration-in-open-state: 10s

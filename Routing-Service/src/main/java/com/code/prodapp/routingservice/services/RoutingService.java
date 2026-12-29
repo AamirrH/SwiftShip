@@ -1,16 +1,14 @@
 package com.code.prodapp.routingservice.services;
 
 import com.code.prodapp.routingservice.DTOs.*;
-import com.code.prodapp.routingservice.clients.RouteFeignClient;
 import com.code.prodapp.routingservice.entities.SelectedRoute;
 import com.code.prodapp.routingservice.events.RouteCalculatedEvent;
 import com.code.prodapp.routingservice.events.WarehouseAssignedEvent;
 import com.code.prodapp.routingservice.exceptions.RouteNotFoundException;
 import com.code.prodapp.routingservice.exceptions.RouteServiceDownException;
 import com.code.prodapp.routingservice.repositories.RouteRepository;
-import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
-import io.github.resilience4j.ratelimiter.annotation.RateLimiter;
-import io.github.resilience4j.retry.annotation.Retry;
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
+import io.github.resilience4j.ratelimiter.RequestNotPermitted;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -40,7 +38,7 @@ public class RoutingService {
 
     @Value("${osr.api.key}")
     private String apiKey;
-    private final RouteFeignClient routeFeignClient;
+    private final DirectionsClient directions;
     @Value("${vehicle.type}")
     private String drivingProfile;
     private final ModelMapper modelMapper;
@@ -50,9 +48,6 @@ public class RoutingService {
     private final KafkaTemplate<String, RouteCalculatedEvent> routingKafkaTemplate;
     private final RouteRepository routeRepository;
 
-    @Retry(name = "routingServiceRetry", fallbackMethod = "routeCalculationFallback")
-    @CircuitBreaker(name = "routingCircuitBreaker", fallbackMethod = "routeCalculationFallback")
-    @RateLimiter(name = "routingServiceRateLimiter")
     public List<RouteServiceDTO> getAllRoutes(RouteRequestDTO routeRequestDTO) {
         RouteRequestDTO single = new RouteRequestDTO();
         single.setCoordinates(routeRequestDTO.getCoordinates());
@@ -73,12 +68,14 @@ public class RoutingService {
             log.warn("No usable driving geometry, providing ETA only");
         } catch (feign.FeignException failure) {
             log.warn("Directions request failed (HTTP {}), providing ETA only", failure.status());
+        } catch (CallNotPermittedException | RequestNotPermitted rejected) {
+            log.warn("Directions unavailable, providing ETA only reason={}", rejected.getClass().getSimpleName());
         }
         return List.of(buildFallbackRoute(single));
     }
 
     private List<RouteServiceDTO> requestRoads(RouteRequestDTO request) {
-        RouteResponseDTO result = routeFeignClient.getAllRoutes(apiKey, drivingProfile, request);
+        RouteResponseDTO result = directions.fetch(apiKey, drivingProfile, request);
         if (result == null || result.getRoutes() == null) return List.of();
         AtomicLong counter = new AtomicLong(1L);
         return result.getRoutes().stream()

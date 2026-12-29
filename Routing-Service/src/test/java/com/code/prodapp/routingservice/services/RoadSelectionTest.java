@@ -9,7 +9,7 @@ import static org.mockito.Mockito.*;
 
 class RoadSelectionTest {
     private final RouteFeignClient client = mock(RouteFeignClient.class);
-    private final RoutingService service = new RoutingService(client, null, null, null, null);
+    private final RoutingService service = new RoutingService(new DirectionsClient(client), null, null, null, null);
 
     @Test
     void retriesWithoutAlternativesWhenGeometryIsBroken() {
