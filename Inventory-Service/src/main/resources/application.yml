@@ -11,9 +11,9 @@ resilience4j:
   ratelimiter:
     instances:
       inventoryServiceRateLimiter:
-        limit-for-period: 3
-        limit-refresh-period: 5s
-        timeout-duration: 1s
+        limit-for-period: ${RATE_LIMIT_PER_PERIOD:3}
+        limit-refresh-period: ${RATE_LIMIT_REFRESH_PERIOD:5s}
+        timeout-duration: ${RATE_LIMIT_TIMEOUT:1s}
 
   circuitbreaker:
     instances:

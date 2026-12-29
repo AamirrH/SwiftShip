@@ -13,9 +13,9 @@ resilience4j:
   ratelimiter:
     instances:
       orderServiceRateLimiter:
-        limit-for-period: 1 # 1 API call can be made in 5 seconds
-        limit-refresh-period: 5s
-        timeout-duration: 1s
+        limit-for-period: ${RATE_LIMIT_PER_PERIOD:1}
+        limit-refresh-period: ${RATE_LIMIT_REFRESH_PERIOD:5s}
+        timeout-duration: ${RATE_LIMIT_TIMEOUT:1s}
 
   circuitbreaker:
     instances:

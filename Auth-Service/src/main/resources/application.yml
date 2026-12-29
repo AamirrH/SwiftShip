@@ -64,9 +64,9 @@ resilience4j:
   ratelimiter:
     instances:
       authServiceRateLimiter:
-        limit-for-period: 20
-        limit-refresh-period: 10s
-        timeout-duration: 1s
+        limit-for-period: ${RATE_LIMIT_PER_PERIOD:20}
+        limit-refresh-period: ${RATE_LIMIT_REFRESH_PERIOD:10s}
+        timeout-duration: ${RATE_LIMIT_TIMEOUT:1s}
 
   circuitbreaker:
     instances:
