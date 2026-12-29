@@ -14,9 +14,7 @@ import com.code.prodapp.orderservice.exceptions.OrderAlreadyCancelledException;
 import com.code.prodapp.orderservice.exceptions.OrderNotFoundException;
 import com.code.prodapp.orderservice.repository.ItemRepository;
 import com.code.prodapp.orderservice.repository.OrderRepository;
-import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import io.github.resilience4j.ratelimiter.annotation.RateLimiter;
-import io.github.resilience4j.retry.annotation.Retry;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -43,6 +41,7 @@ public class OrderService {
     private final OrderRepository orderRepository;
     private final ModelMapper modelMapper;
     private final InventoryClient inventoryClient;
+    private final InventoryStockCheck stockCheck;
     private final ItemRepository itemRepository;
     private final KafkaTemplate<String, OrderEvent> orderEventKafkaTemplate;
     private final CustomerAddressService customerAddressService;
@@ -76,9 +75,7 @@ public class OrderService {
     }
 
 
-    @Retry(name = "orderServiceRetry",fallbackMethod = "createOrderFallbackMethod")
-    @CircuitBreaker(name = "orderCircuitBreaker",fallbackMethod = "createOrderFallbackMethod")
-    @RateLimiter(name = "orderServiceRateLimiter",fallbackMethod = "createOrderFallbackMethod")
+    @RateLimiter(name = "orderServiceRateLimiter")
     @Transactional
     public OrderResponseDTO createOrder(OrderRequestDTO orderRequestDTO, String userEmail) {
 
@@ -89,7 +86,7 @@ public class OrderService {
         for(ItemRequestDTO item : orderRequestDTO.getItems()){
             stockCheckDTOList.add(modelMapper.map(item,StockCheckDTO.class));
         }
-        List<ReturnedItemsDTO> returnedItemsDTOList = inventoryClient.InStockAndReturnPrices(stockCheckDTOList);
+        List<ReturnedItemsDTO> returnedItemsDTOList = stockCheck.verify(stockCheckDTOList);
         // Now start creating the order.
         CustomerAddress customerAddress = resolveCheckoutAddress(orderRequestDTO, userEmail);
         // Calculate the total price, manually
@@ -162,10 +159,6 @@ public class OrderService {
     }
 
 
-    public OrderRequestDTO createOrderFallbackMethod(){
-        log.info("Fallback Method Hit");
-        return null;
-    }
 
     public void cancelOrder(Long orderId){
         log.info("Canceling Order {}", orderId);
