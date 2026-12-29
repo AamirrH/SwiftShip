@@ -3,12 +3,10 @@ package com.code.prodapp.trackingservice.websocket;
 import com.code.prodapp.trackingservice.DTOs.TrackingSessionResponseDTO;
 import com.code.prodapp.trackingservice.services.LiveTrackingStateService;
 import com.code.prodapp.trackingservice.services.TrackingWebSocketPublisher;
-import tools.jackson.databind.json.JsonMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.CloseStatus;
-import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.handler.TextWebSocketHandler;
 import org.springframework.web.util.UriTemplate;
@@ -27,7 +25,6 @@ public class TrackingWebSocketHandler extends TextWebSocketHandler {
 
     private final LiveTrackingStateService liveTrackingStateService;
     private final TrackingWebSocketPublisher trackingWebSocketPublisher;
-    private final JsonMapper objectMapper;
 
     @Override
     public void afterConnectionEstablished(WebSocketSession session) throws Exception {
@@ -39,11 +36,13 @@ public class TrackingWebSocketHandler extends TextWebSocketHandler {
 
         Long resolvedOrderNumber = orderNumber.get();
         session.getAttributes().put(ORDER_NUMBER_ATTRIBUTE, resolvedOrderNumber);
-        trackingWebSocketPublisher.register(resolvedOrderNumber, session);
-
-        TrackingSessionResponseDTO latestState = liveTrackingStateService.getLatestState(resolvedOrderNumber);
         synchronized (session) {
-            if (session.isOpen()) session.sendMessage(new TextMessage(objectMapper.writeValueAsString(latestState)));
+            trackingWebSocketPublisher.register(resolvedOrderNumber, session);
+            TrackingSessionResponseDTO latestState = liveTrackingStateService.getLatestState(resolvedOrderNumber);
+            if (!trackingWebSocketPublisher.sendMessage(session, latestState)) {
+                trackingWebSocketPublisher.unregister(resolvedOrderNumber, session);
+                session.close(CloseStatus.SERVER_ERROR);
+            }
         }
     }
 
